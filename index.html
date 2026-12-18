@@ -45,9 +45,11 @@
   function go(url) {
     if (done) return;
     done = true;
-    var target = valid(url) ? url : FALLBACK;
+    var base = valid(url) ? url : FALLBACK;
+    var hash = window.location.hash || "";
+    var target = base + hash;
     document.getElementById("go").setAttribute("href", target);
-    document.getElementById("status").textContent = "Redirecting to " + target.replace(/^https:\/\//, "");
+    document.getElementById("status").textContent = "Redirecting to " + base.replace(/^https:\/\//, "");
     window.location.replace(target);
   }
   function decode(b64) {
