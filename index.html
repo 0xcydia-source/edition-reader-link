@@ -77,17 +77,65 @@
       .then(function (r) { return r.ok ? r.json() : null; })
       .catch(function () { return null; });
   }
-  var timer = setTimeout(function () { go(FALLBACK); }, 3500);
-  fromRaw().then(function (data) {
-    if (data && valid(data.url)) return data;
-    return fromApi();
-  }).then(function (data) {
-    clearTimeout(timer);
-    go(data && valid(data.url) ? data.url : FALLBACK);
-  }).catch(function () {
-    clearTimeout(timer);
-    go(FALLBACK);
-  });
+  var startedAt = Date.now();
+  var busy = false;
+  function probe(url) {
+    return new Promise(function (resolve) {
+      var img = new Image();
+      var settled = false;
+      function finish(ok) {
+        if (settled) return;
+        settled = true;
+        img.onload = img.onerror = null;
+        resolve(ok);
+      }
+      var timer = setTimeout(function () { img.src = ""; finish(false); }, 2500);
+      img.onload = function () { clearTimeout(timer); finish(true); };
+      img.onerror = function () { clearTimeout(timer); finish(false); };
+      img.src = url + "/static/icons/icon-192.png?t=" + Date.now();
+    });
+  }
+  function collect() {
+    return Promise.all([fromApi(), fromRaw()]).then(function (results) {
+      var urls = [];
+      results.forEach(function (data) {
+        if (data && valid(data.url) && urls.indexOf(data.url) === -1) urls.push(data.url);
+      });
+      if (urls.indexOf(FALLBACK) === -1) urls.push(FALLBACK);
+      return urls;
+    });
+  }
+  function attempt() {
+    if (done || busy) return;
+    busy = true;
+    collect().then(function (urls) {
+      var index = 0;
+      function next() {
+        if (done) { busy = false; return; }
+        if (index >= urls.length) {
+          busy = false;
+          var status = document.getElementById("status");
+          if (Date.now() - startedAt > 75000) {
+            status.textContent = "The app link is still updating. Reload this page in a moment.";
+          } else {
+            status.textContent = "Updating the secure address, retrying…";
+            setTimeout(attempt, 2500);
+          }
+          return;
+        }
+        var candidate = urls[index++];
+        probe(candidate).then(function (ok) {
+          if (ok) go(candidate);
+          else next();
+        });
+      }
+      next();
+    }).catch(function () {
+      busy = false;
+      setTimeout(attempt, 2500);
+    });
+  }
+  attempt();
 })();
 </script>
 </body>
