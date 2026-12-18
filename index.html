@@ -95,44 +95,53 @@
       img.src = url + "/static/icons/icon-192.png?t=" + Date.now();
     });
   }
-  function collect() {
-    return Promise.all([fromApi(), fromRaw()]).then(function (results) {
-      var urls = [];
-      results.forEach(function (data) {
-        if (data && valid(data.url) && urls.indexOf(data.url) === -1) urls.push(data.url);
-      });
-      if (urls.indexOf(FALLBACK) === -1) urls.push(FALLBACK);
-      return urls;
+  function probeFor(url, attempts, interval) {
+    return new Promise(function (resolve) {
+      var count = 0;
+      function one() {
+        probe(url).then(function (ok) {
+          if (ok) { resolve(true); return; }
+          count += 1;
+          if (count >= attempts) { resolve(false); return; }
+          setTimeout(one, interval);
+        });
+      }
+      one();
     });
   }
   function attempt() {
     if (done || busy) return;
     busy = true;
-    collect().then(function (urls) {
-      var index = 0;
-      function next() {
+    Promise.all([fromApi(), fromRaw()]).then(function (results) {
+      var urls = [];
+      results.forEach(function (data) {
+        if (data && valid(data.url) && urls.indexOf(data.url) === -1) urls.push(data.url);
+      });
+      if (urls.indexOf(FALLBACK) === -1) urls.push(FALLBACK);
+      function next(index) {
         if (done) { busy = false; return; }
         if (index >= urls.length) {
           busy = false;
+          var elapsed = Date.now() - startedAt;
           var status = document.getElementById("status");
-          if (Date.now() - startedAt > 75000) {
+          if (elapsed > 120000) {
             status.textContent = "The app link is still updating. Reload this page in a moment.";
           } else {
             status.textContent = "Updating the secure address, retrying…";
-            setTimeout(attempt, 2500);
+            var delay = Math.min(15000, 4000 + Math.round(elapsed / 4000) * 2000);
+            setTimeout(attempt, delay);
           }
           return;
         }
-        var candidate = urls[index++];
-        probe(candidate).then(function (ok) {
-          if (ok) go(candidate);
-          else next();
+        probeFor(urls[index], 3, 1500).then(function (ok) {
+          if (ok) go(urls[index]);
+          else next(index + 1);
         });
       }
-      next();
+      next(0);
     }).catch(function () {
       busy = false;
-      setTimeout(attempt, 2500);
+      setTimeout(attempt, 6000);
     });
   }
   attempt();
