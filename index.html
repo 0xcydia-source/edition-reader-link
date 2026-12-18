@@ -78,9 +78,9 @@
       .catch(function () { return null; });
   }
   var timer = setTimeout(function () { go(FALLBACK); }, 3500);
-  fromApi().then(function (data) {
+  fromRaw().then(function (data) {
     if (data && valid(data.url)) return data;
-    return fromRaw();
+    return fromApi();
   }).then(function (data) {
     clearTimeout(timer);
     go(data && valid(data.url) ? data.url : FALLBACK);
