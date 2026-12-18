@@ -79,7 +79,8 @@
   }
   var startedAt = Date.now();
   var busy = false;
-  function probe(url) {
+  var tries = 0;
+  function probe(url, timeout) {
     return new Promise(function (resolve) {
       var img = new Image();
       var settled = false;
@@ -89,17 +90,17 @@
         img.onload = img.onerror = null;
         resolve(ok);
       }
-      var timer = setTimeout(function () { img.src = ""; finish(false); }, 2500);
+      var timer = setTimeout(function () { img.src = ""; finish(false); }, timeout || 2500);
       img.onload = function () { clearTimeout(timer); finish(true); };
       img.onerror = function () { clearTimeout(timer); finish(false); };
       img.src = url + "/static/icons/icon-192.png?t=" + Date.now();
     });
   }
-  function probeFor(url, attempts, interval) {
+  function probeFor(url, attempts, interval, timeout) {
     return new Promise(function (resolve) {
       var count = 0;
       function one() {
-        probe(url).then(function (ok) {
+        probe(url, timeout).then(function (ok) {
           if (ok) { resolve(true); return; }
           count += 1;
           if (count >= attempts) { resolve(false); return; }
@@ -112,28 +113,30 @@
   function attempt() {
     if (done || busy) return;
     busy = true;
+    tries += 1;
     Promise.all([fromApi(), fromRaw()]).then(function (results) {
       var urls = [];
       results.forEach(function (data) {
         if (data && valid(data.url) && urls.indexOf(data.url) === -1) urls.push(data.url);
       });
       if (urls.indexOf(FALLBACK) === -1) urls.push(FALLBACK);
+      var link = document.getElementById("go");
+      if (link) link.setAttribute("href", urls[0] + (window.location.hash || ""));
       function next(index) {
         if (done) { busy = false; return; }
         if (index >= urls.length) {
           busy = false;
           var elapsed = Date.now() - startedAt;
           var status = document.getElementById("status");
-          if (elapsed > 120000) {
-            status.textContent = "The app link is still updating. Reload this page in a moment.";
+          if (elapsed > 110000 || tries >= 10) {
+            status.textContent = "The app link is still updating. Use the link above, or reload this page in a moment.";
           } else {
             status.textContent = "Updating the secure address, retrying…";
-            var delay = Math.min(15000, 4000 + Math.round(elapsed / 4000) * 2000);
-            setTimeout(attempt, delay);
+            setTimeout(attempt, 3000);
           }
           return;
         }
-        probeFor(urls[index], 3, 1500).then(function (ok) {
+        probeFor(urls[index], index === 0 ? 2 : 1, 1200, 2000).then(function (ok) {
           if (ok) go(urls[index]);
           else next(index + 1);
         });
@@ -141,7 +144,7 @@
       next(0);
     }).catch(function () {
       busy = false;
-      setTimeout(attempt, 6000);
+      if (tries < 10) setTimeout(attempt, 3000);
     });
   }
   attempt();
